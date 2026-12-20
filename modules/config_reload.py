@@ -3,15 +3,46 @@
 What reload_config uses to check a new config before applying it: the sections that only take effect on restart, validation of the snapshot, and saving/restoring command config state for rollback. reload_config itself stays in core, where tests patch modules.core.CommandManager."""
 
 import configparser
+from dataclasses import dataclass
+from enum import Enum, auto
 from typing import Any
 
 from .command_manager import CommandManager
+
+
+class ReloadPhase(Enum):
+    VALIDATING = auto()
+    APPLYING = auto()
+    REBUILDING_JOBS = auto()
+    REJECTED = auto()
+    COMMITTED = auto()
+    ROLLED_BACK = auto()
+    ROLLBACK_INCOMPLETE = auto()
+
+
+@dataclass(frozen=True)
+class ReloadResult:
+    phase: ReloadPhase
+    message: str
 
 
 class ConfigReloadMixin:
     """Mixed into MeshCoreBot."""
 
     _COMMAND_CONFIG_STATE: Any
+
+    # [Weather] keys only the weather commands read. A reload rebuilds the
+    # commands, so changing one of these does not need a restart even when the
+    # WeatherService is loaded and caches the rest of the section.
+    _COMMAND_ONLY_WEATHER_KEYS = frozenset({
+        "alerts_provider",
+        "failover_provider",
+        "meteoalarm_api_url",
+        "meteoalarm_token",
+        "metno_user_agent",
+        "openmeteo_fallback",
+        "weather_provider",
+    })
 
     @staticmethod
     def _config_section_values(
@@ -46,6 +77,7 @@ class ConfigReloadMixin:
             "Feed_Manager",
             "Logging",
             "MapUploader",
+            "MatrixBridge",
             "MqttWeather",
             "PacketCapture",
             "RepeaterPrefixCollision_Service",
@@ -70,9 +102,13 @@ class ConfigReloadMixin:
                 startup_sections.add("Weather")
 
         for section in sorted(startup_sections):
-            if self._config_section_values(old_config, section) != self._config_section_values(
-                new_config, section
-            ):
+            old_values = self._config_section_values(old_config, section)
+            new_values = self._config_section_values(new_config, section)
+            if section == "Weather":
+                for key in self._COMMAND_ONLY_WEATHER_KEYS:
+                    old_values.pop(key, None)
+                    new_values.pop(key, None)
+            if old_values != new_values:
                 changed.append(f"[{section}]")
 
         for key in ("db_path", "local_dir_path", "prefix_bytes"):
