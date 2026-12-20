@@ -20,6 +20,7 @@ from typing import Any
 
 from meshcore import EventType
 
+from .ban_policy import BanPolicy
 from .command_prefix import (
     load_command_prefix_settings,
     parse_command_prefixes,
@@ -167,6 +168,7 @@ class CommandManager:
         self.keywords = self.load_keywords()
         self.custom_syntax = self.load_custom_syntax()
         self.banned_users = self.load_banned_users()
+        self.ban_policy = BanPolicy.from_config(self.bot.config, self.banned_users)
         self.monitor_channels = self.load_monitor_channels()
         self.channel_keywords = self.load_channel_keywords()
         self.command_prefixes, self.require_command_prefix = load_command_prefix_settings(
@@ -668,14 +670,11 @@ class CommandManager:
         banned = self.bot.config.get('Banned_Users', 'banned_users', fallback='')
         return [user.strip() for user in banned.split(',') if user.strip()]
 
-    def is_user_banned(self, sender_id: str | None) -> bool:
-        """Check if sender is banned using prefix (starts-with) matching.
-
-        A banned entry "Awful Username" matches "Awful Username" and "Awful Username 🍆".
-        """
-        if not sender_id:
-            return False
-        return any(sender_id.startswith(entry) for entry in self.banned_users)
+    def is_user_banned(
+        self, sender_id: str | None, sender_pubkey: str | None = None, *, is_dm: bool = False
+    ) -> bool:
+        """Check normalized name prefixes and, for DMs only, sender keys."""
+        return self.ban_policy.is_banned(sender_id, sender_pubkey, is_dm=is_dm)
 
     def load_monitor_channels(self) -> list[str]:
         """Load monitored channels from config.
@@ -1898,6 +1897,10 @@ class CommandManager:
                 message.capture_sink.append(content)
                 return True
 
+            # A delayed command may finish after the operator reloads the ban list.
+            if self.is_user_banned(message.sender_id, message.sender_pubkey, is_dm=message.is_dm):
+                return False
+
             # Store the response content for web viewer capture
             if hasattr(self, '_last_response'):
                 self._last_response = content
@@ -2113,6 +2116,9 @@ class CommandManager:
             message.capture_sink.extend(chunk for chunk in chunks if chunk)
             return True
 
+        if self.is_user_banned(message.sender_id, message.sender_pubkey, is_dm=message.is_dm):
+            return False
+
         rate_limit_key = self.get_rate_limit_key(message)
         if message.is_dm:
             sleep_time = self._chunk_spacing_seconds()
@@ -2120,6 +2126,8 @@ class CommandManager:
                 if i > 0:
                     await self.bot.bot_tx_rate_limiter.wait_for_tx()
                     await asyncio.sleep(sleep_time)
+                if self.is_user_banned(message.sender_id, message.sender_pubkey, is_dm=True):
+                    return False
                 skip = skip_user_rate_limit_first if i == 0 else True
                 success = await self.send_dm(
                     message.sender_pubkey or message.sender_id or "",

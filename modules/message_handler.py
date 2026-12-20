@@ -1121,6 +1121,19 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
 
     async def process_message(self, message: MeshMessage) -> None:
         """Process a received message"""
+        # Record all messages in stats database FIRST (before any filtering)
+        # This ensures we collect stats for all channels, not just monitored ones
+        if "stats" in self.bot.command_manager.commands:
+            stats_command = self.bot.command_manager.commands["stats"]
+            if stats_command:
+                stats_command.record_message(message)
+                stats_command.record_path_stats(message)
+
+        # Preserve passive stats above, but never dispatch banned messages to
+        # listeners, Greeter, commands, or application-level responses.
+        if self._is_message_sender_banned(message):
+            return
+
         # Check if multitest is listening and notify it
         if self.multitest_listener:
             try:
@@ -1130,14 +1143,6 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
                 self.multitest_listener = None  # Disable broken listener
             except Exception as e:
                 self.logger.error(f"Error notifying multitest listener: {e}", exc_info=True)
-
-        # Record all messages in stats database FIRST (before any filtering)
-        # This ensures we collect stats for all channels, not just monitored ones
-        if "stats" in self.bot.command_manager.commands:
-            stats_command = self.bot.command_manager.commands["stats"]
-            if stats_command:
-                stats_command.record_message(message)
-                stats_command.record_path_stats(message)
 
         # Check greeter command for public channel messages (BEFORE general message filtering)
         # This allows greeter to work on its own configured channels even if not in monitor_channels
@@ -1297,15 +1302,21 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
                 # If no keyword or RandomLine match, try all other commands
                 await self.bot.command_manager.execute_commands(message)
 
+    def _is_message_sender_banned(self, message: MeshMessage) -> bool:
+        if self.bot.command_manager.is_user_banned(
+            message.sender_id, message.sender_pubkey, is_dm=message.is_dm
+        ):
+            self.logger.debug("Ignoring message from banned user: %s", sanitize_name(message.sender_id or ""))
+            return True
+        return False
+
     def should_process_message(self, message: MeshMessage) -> bool:
         """Check if message should be processed by the bot"""
         # Check if bot is enabled
         if not self.bot.config.getboolean("Bot", "enabled"):
             return False
 
-        # Check if sender is banned (starts-with matching)
-        if self.bot.command_manager.is_user_banned(message.sender_id):
-            self.logger.debug(f"Ignoring message from banned user: {message.sender_id}")
+        if self._is_message_sender_banned(message):
             return False
 
         # Channel-only pause (DM-only admin command); DMs still processed

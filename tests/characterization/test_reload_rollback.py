@@ -172,3 +172,25 @@ def test_incomplete_rollback_reports_both_failures_and_attempts_old_jobs(tmp_pat
     assert "region monitor, scheduler" in result.message
     assert "Restart required" in result.message
     assert bot.tx_delay_ms == 250
+
+
+def test_ban_policy_reloads_without_restarting(tmp_path):
+    config = tmp_path / "config.ini"
+    db_path = tmp_path / "bot.db"
+    _write(config, db_path, rate=10, tx_delay=250)
+    bot = MeshCoreBot(config_file=str(config))
+    key = "ab" * 32
+    with config.open("a", encoding="utf-8") as stream:
+        stream.write(f"\n[Banned_Users]\nbanned_users = Dee\nbanned_public_keys = {key}\n")
+
+    success, message = bot.reload_config()
+    assert success, message
+    assert bot.command_manager.is_user_banned("D/e/e")
+    assert bot.command_manager.is_user_banned("Renamed", key, is_dm=True)
+    assert not bot.command_manager.is_user_banned("Renamed", key, is_dm=False)
+
+    # A malformed update must not silently remove the current valid policy.
+    config.write_text(config.read_text(encoding="utf-8").replace(key, "invalid"), encoding="utf-8")
+    success, _ = bot.reload_config()
+    assert not success
+    assert bot.command_manager.is_user_banned("Renamed", key, is_dm=True)

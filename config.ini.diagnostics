@@ -398,9 +398,14 @@ channels =
 message = Heads up: your messages have no region code, so they flood the whole mesh. Setting one in your MeshCore app keeps things quiet. Thanks!
 
 [Banned_Users]
-# List of banned sender names (comma-separated). Matching is prefix (starts-with):
-# "Awful Username" also matches "Awful Username 🍆". No bot responses in channels or DMs.
+# Comma-separated sender-name prefixes. By default, matching ignores case,
+# punctuation and spaces, so "Dee" also matches "D.e.e", "D/e/e" and "DEE".
 banned_users =
+# Comma-separated full 64-digit hexadecimal public keys (DM senders only).
+# Shared channel messages do not authenticate the sender's identity.
+banned_public_keys =
+case_insensitive = true
+normalize_names = true
 
 [Localization]
 # Language code for bot responses (en, es, es-MX, es-ES, fr, de, ja, etc.)

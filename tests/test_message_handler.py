@@ -51,6 +51,45 @@ def handler(bot):
     return MessageHandler(bot)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_dm", [True, False])
+async def test_banned_message_keeps_stats_but_never_dispatches(handler, bot, is_dm):
+    manager = bot.command_manager
+    manager.is_user_banned.return_value = True
+    stats = Mock()
+    greeter = Mock()
+    greeter.should_execute.return_value = True
+    greeter.execute = AsyncMock()
+    manager.commands = {"stats": stats, "greeter": greeter}
+    manager.check_keywords = Mock(return_value=[("ping", "pong")])
+    manager.execute_commands = AsyncMock()
+    manager.send_response = AsyncMock()
+    manager.handle_advert_command = AsyncMock()
+    listener = Mock()
+    handler.multitest_listener = listener
+    message = MeshMessage(
+        content="advert" if is_dm else "ping",
+        sender_id="Renamed" if is_dm else "D/e/e",
+        sender_pubkey="ab" * 32 if is_dm else None,
+        is_dm=is_dm,
+        channel=None if is_dm else "general",
+    )
+
+    await handler.process_message(message)
+
+    manager.is_user_banned.assert_called_once_with(message.sender_id, message.sender_pubkey, is_dm=is_dm)
+    stats.record_message.assert_called_once_with(message)
+    stats.record_path_stats.assert_called_once_with(message)
+    listener.on_message_received.assert_not_called()
+    greeter.check_message_for_human_greeting.assert_not_called()
+    greeter.should_execute.assert_not_called()
+    greeter.execute.assert_not_awaited()
+    manager.check_keywords.assert_not_called()
+    manager.execute_commands.assert_not_awaited()
+    manager.handle_advert_command.assert_not_awaited()
+    manager.send_response.assert_not_awaited()
+
+
 # ---------------------------------------------------------------------------
 # _is_old_cached_message
 # ---------------------------------------------------------------------------

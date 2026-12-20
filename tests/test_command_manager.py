@@ -195,6 +195,34 @@ class TestIsUserBanned:
         assert manager.is_user_banned(None) is False
 
 
+    def test_public_key_ban_for_renamed_dm_sender(self, cm_bot):
+        key = "ab" * 32
+        cm_bot.config["Banned_Users"] = {"banned_public_keys": key}
+        manager = make_manager(cm_bot)
+        assert manager.is_user_banned("Different Name", key, is_dm=True)
+        assert not manager.is_user_banned("Different Name", key, is_dm=False)
+
+    @pytest.mark.asyncio
+    async def test_banned_sender_never_gets_single_or_delayed_chunked_reply(self, cm_bot):
+        key = "ab" * 32
+        cm_bot.config["Banned_Users"] = {"banned_users": "Dee", "banned_public_keys": key}
+        manager = make_manager(cm_bot)
+        manager.send_dm = AsyncMock(return_value=True)
+        manager.send_channel_message = AsyncMock(return_value=True)
+        manager.send_channel_messages_chunked = AsyncMock(return_value=True)
+
+        for message in (
+            MeshMessage(content="ping", sender_id="Renamed", sender_pubkey=key, is_dm=True),
+            MeshMessage(content="hi", sender_id="D/e/e", channel="general"),
+        ):
+            assert await manager.send_response(message, "pong") is False
+            assert await manager.send_response_chunked(message, ["greeting", "second part"]) is False
+
+        manager.send_dm.assert_not_awaited()
+        manager.send_channel_message.assert_not_awaited()
+        manager.send_channel_messages_chunked.assert_not_awaited()
+
+
 class TestChannelTriggerAllowed:
     """Tests for _is_channel_trigger_allowed."""
 

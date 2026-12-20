@@ -544,6 +544,7 @@ class MeshCoreBot(ServiceSupervisorMixin, RadioLinkMixin, RadioOfflineBreaker, D
         "keywords",
         "custom_syntax",
         "banned_users",
+        "ban_policy",
         "monitor_channels",
         "channel_keywords",
         "command_prefixes",

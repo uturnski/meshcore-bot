@@ -141,6 +141,44 @@ If you genuinely intend to run the bot on Public, add to `[Bot]`:
 i_understand_that_running_the_bot_on_the_public_channel_is_potentially_disruptive_to_other_users_enjoyment_of_the_mesh_and_i_would_like_to_do_it_anyway = true
 ```
 
+## Banning users
+
+The bot silently ignores banned senders before Greeter, multitest and command
+dispatch. Passive packet and message statistics remain available. The ban is
+also checked before sending command replies, including delayed greetings.
+
+```ini
+[Banned_Users]
+banned_users = Dee
+banned_public_keys =
+case_insensitive = true
+normalize_names = true
+```
+
+- `banned_users`: comma-separated name prefixes. Both the configured names and
+  incoming names are normalized and compared; with the defaults, `Dee`,
+  `D.e.e`, `D/e/e`, `D E E` and `DEE` all match. Prefix matching also
+  matches longer names starting with the same normalized prefix.
+- `banned_public_keys`: comma-separated **full 64-character hexadecimal public
+  keys** of DM senders. Keys are case-insensitive; a DM's six-byte key prefix
+  also matches a configured full key when the full contact key is unavailable.
+  Malformed entries are rejected instead of silently disabling a ban.
+- `case_insensitive`: default `true`; set to `false` for case-sensitive names.
+- `normalize_names`: default `true`; Unicode compatibility normalization and
+  removal of non-alphanumeric characters for matching. Set both switches to
+  `false` for legacy literal prefix matching. Empty normalized prefixes are
+  ignored so they cannot accidentally block every sender.
+
+Reload or restart the bot after updating the configuration (including a local
+config overlay, if present).
+
+**Protocol limitation:** Shared channel messages carry unauthenticated display
+names, not individual sender keys. Key bans apply only to DMs, and normalized
+name bans on channels are best-effort. A completely different name on a shared
+channel or an entirely new DM identity can evade the relevant ban. The policy
+does not suppress radio-level automatic acknowledgements, change repeater
+forwarding, or cancel a transmission already in progress.
+
 ## Command and feature sections
 
 Many commands and features have their own section. Options there control whether the command is enabled and how it behaves.

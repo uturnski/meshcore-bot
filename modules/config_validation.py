@@ -218,6 +218,13 @@ def validate_config(config_path: str) -> list[tuple[str, str]]:
             SEVERITY_INFO,
             f"Section [{BANNED_USERS_SECTION}] absent; no users banned.",
         ))
+    else:
+        from modules.ban_policy import BanPolicy
+
+        try:
+            BanPolicy.from_config(config)
+        except (ValueError, configparser.Error) as exc:
+            results.append((SEVERITY_ERROR, f"Invalid [{BANNED_USERS_SECTION}] settings: {exc}"))
     if LOCALIZATION_SECTION not in sections_present:
         results.append((
             SEVERITY_INFO,
