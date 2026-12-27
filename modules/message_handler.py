@@ -1008,6 +1008,14 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
                 )
                 return  # Read the message to clear cache, but don't process it
 
+            # Spam and fleet are private control channels, not command/greeter channels.
+            services = getattr(self.bot, "services", {})
+            spam = services.get("spammonitor") if isinstance(services, dict) else None
+            if spam is not None and spam.reserves(channel_name):
+                if not self._is_message_sender_banned(message):
+                    spam.receive(message, channel_idx)
+                return
+
             # Process the message
             await self.process_message(message)
 

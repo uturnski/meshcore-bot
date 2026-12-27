@@ -69,6 +69,7 @@ CANONICAL_NON_COMMAND_SECTIONS = frozenset({
     "Webhook",
     "RepeaterPrefixCollision_Service",
     "Room_Announcements",
+    "Spam_Monitor",
     "DiscordBridge",
     "TelegramBridge",
     "MatrixBridge",

@@ -2797,3 +2797,31 @@ repeaters =
 # !rneighbors ALIAS reads saved data. Only refresh sends a remote request.
 # Each refresh fetches just one bounded remote neighbour table page.
 request_count = 12
+
+# Private Spam-to-Fleet gateway (see docs/spam-monitor.md)
+[Spam_Monitor]
+enabled = false
+source_channel = spam
+require_private_channel = true
+trusted_sender = Tdot 🤖
+mode = monitor
+# Auto mode additionally requires an explicit trust decision:
+trust_channel_members = false
+allow_add = true
+allow_remove = false
+validate_rules = true
+deduplicate = true
+database = /var/lib/meshcore-bot/spam_filters.db
+fleet_channel = Intercom
+# Optional: comma-separated exact advertised repeater names for ACK tracking
+expected_repeaters =
+# Optional: use existing outgoing flood scope settings if omitted
+# flood_scope = on-ham
+deployment_interval = 15
+max_rules_per_batch = 5
+track_acknowledgments = true
+ack_timeout = 120
+max_retries = 0
+log_received = true
+log_rejected = true
+log_deployed = true
