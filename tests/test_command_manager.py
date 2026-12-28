@@ -223,6 +223,50 @@ class TestIsUserBanned:
         manager.send_channel_messages_chunked.assert_not_awaited()
 
 
+def test_allowlist_replaces_legacy_bans_and_denies_other_users(cm_bot):
+    key = "ab" * 32
+    cm_bot.config["Banned_Users"] = {"banned_users": "Alice", "banned_public_keys": key}
+    cm_bot.config["Allowed_Users"] = {
+        "enabled": "true",
+        "allowed_users": "Alice",
+        "allowed_public_keys": key,
+    }
+    manager = make_manager(cm_bot)
+    assert not manager.is_user_banned("Alice")
+    assert not manager.is_user_banned("Renamed", key, is_dm=True)
+    assert manager.is_user_banned("Alice", "cd" * 32, is_dm=True)
+    assert manager.is_user_banned("Alice2")
+    assert manager.is_user_banned("Stranger", key, is_dm=False)
+
+
+@pytest.mark.asyncio
+async def test_whitelist_and_hops_checked_for_delayed_replies(cm_bot):
+    key = "ab" * 32
+    cm_bot.config["Allowed_Users"] = {"enabled": "true", "allowed_public_keys": key}
+    cm_bot.config["Channels"]["min_response_hops"] = "1"
+    cm_bot.config["Channels"]["max_response_hops"] = "7"
+    manager = make_manager(cm_bot)
+    manager.send_dm = AsyncMock(return_value=True)
+    manager.send_channel_message = AsyncMock(return_value=True)
+
+    for message in (
+        MeshMessage(content="ping", sender_id="Unknown", sender_pubkey="cd" * 32, is_dm=True, hops=2),
+        MeshMessage(content="ping", sender_id="Allowed", sender_pubkey=key, is_dm=True, hops=0),
+        MeshMessage(content="ping", sender_id="Allowed", sender_pubkey=key, is_dm=True, hops=8),
+        MeshMessage(content="ping", sender_id="Allowed", sender_pubkey=key, is_dm=True, hops=None),
+        MeshMessage(content="ping", sender_id="Allowed", sender_pubkey=key, channel="general", hops=2),
+    ):
+        assert not await manager.send_response(message, "pong")
+        assert not await manager.send_response_chunked(message, ["pong", "second"])
+
+    manager.send_dm.assert_not_awaited()
+    manager.send_channel_message.assert_not_awaited()
+
+    message = MeshMessage(content="ping", sender_id="Allowed", sender_pubkey=key, is_dm=True, hops=1)
+    assert await manager.send_response(message, "pong")
+    manager.send_dm.assert_awaited_once()
+
+
 class TestChannelTriggerAllowed:
     """Tests for _is_channel_trigger_allowed."""
 

@@ -330,6 +330,40 @@ class TestShouldProcessMessage:
         assert handler.should_process_message(msg) is True
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hops", [None, 0, 8, 255])
+async def test_response_hop_window_keeps_stats_and_blocks_early_dispatch(handler, bot, hops):
+    bot.config.set("Channels", "min_response_hops", "1")
+    bot.config.set("Channels", "max_response_hops", "7")
+    manager = bot.command_manager
+    stats = Mock()
+    greeter = Mock()
+    greeter.execute = AsyncMock()
+    manager.commands = {"stats": stats, "greeter": greeter}
+    manager.check_keywords = Mock()
+    manager.execute_commands = AsyncMock()
+    manager.send_response = AsyncMock()
+    handler.multitest_listener = Mock()
+    msg = MeshMessage(content="ping", sender_id="Alice", channel="general", hops=hops)
+
+    await handler.process_message(msg)
+
+    stats.record_message.assert_called_once_with(msg)
+    handler.multitest_listener.on_message_received.assert_not_called()
+    greeter.should_execute.assert_not_called()
+    manager.check_keywords.assert_not_called()
+    manager.send_response.assert_not_awaited()
+    assert not handler.should_process_message(msg)
+
+
+@pytest.mark.parametrize("hops", [1, 7])
+def test_response_hop_window_includes_boundaries(handler, bot, hops):
+    bot.config.set("Channels", "min_response_hops", "1")
+    bot.config.set("Channels", "max_response_hops", "7")
+    msg = MeshMessage(content="ping", sender_id="Alice", channel="general", hops=hops)
+    assert handler.should_process_message(msg)
+
+
 # ---------------------------------------------------------------------------
 # _cleanup_stale_cache_entries
 # ---------------------------------------------------------------------------

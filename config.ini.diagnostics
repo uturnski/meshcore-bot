@@ -295,6 +295,8 @@ respond_to_dms = true
 # mesh and are not likely to receive a response.
 # Code default when omitted: 64. This example uses 7 for a tighter local mesh.
 max_response_hops = 7
+# Minimum reported incoming hops (0 permits directly heard messages).
+min_response_hops = 0
 
 # The Radio page in the web viewer edits flood_scopes and
 # outgoing_flood_scope_override for you and reloads the bot, so you only need to
@@ -396,6 +398,17 @@ mesh_cooldown_minutes = 30
 max_warnings_per_day = 6
 channels =
 message = Heads up: your messages have no region code, so they flood the whole mesh. Setting one in your MeshCore app keeps things quiet. Thanks!
+
+[Allowed_Users]
+# Opt-in, deny-by-default interactive bot access. When true, replaces Banned_Users.
+# Put your own full public key here before enabling, including keys used for admin DMs.
+enabled = false
+# Comma-separated full 64-digit MeshCore public keys (DMs only).
+allowed_public_keys =
+# Optional exact displayed names on channels. Names can be impersonated; leave
+# blank to allow only DMs. Names are never used to authorize DMs.
+allowed_users =
+case_insensitive = false
 
 [Banned_Users]
 # Comma-separated sender-name prefixes. By default, matching ignores case,

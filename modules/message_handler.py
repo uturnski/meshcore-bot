@@ -17,6 +17,7 @@ from hashlib import sha256  # noqa: F401  importable from this module on dev
 from typing import Any
 
 from . import packet_decode, scope_gate
+from .ban_policy import response_hops_allowed, unambiguous_dm_key
 from .channel_message import (  # noqa: F401  CHANNEL_SENDER_FALLBACK, _signal_value re-exported
     CHANNEL_SENDER_FALLBACK,
     ChannelMessageMixin,
@@ -465,6 +466,21 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
             if sender_id and contact:
                 sender_pubkey = contact.get("public_key", sender_id)
                 self.logger.debug(f"Found full public key for {sender_name}: {sender_pubkey[:16]}...")
+
+            # A whitelist must never grant a DM based on an unresolved six-byte
+            # prefix or an ambiguous contact lookup. Legacy ban mode is unchanged.
+            if self.bot.config.getboolean("Allowed_Users", "enabled", fallback=False):
+                keys = [
+                    c.get("public_key", "")
+                    for contacts in (
+                        getattr(self.bot.meshcore, "contacts", None),
+                        getattr(self.bot.meshcore, "pending_contacts", None),
+                    )
+                    if isinstance(contacts, dict)
+                    for c in contacts.values()
+                    if isinstance(c, dict)
+                ]
+                sender_pubkey = unambiguous_dm_key(sender_id, sender_pubkey, keys)
 
             # Sanitize message content to prevent injection attacks
             # Note: Firmware enforces 150-char limit at hardware level, so we disable length check
@@ -926,6 +942,10 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
             scope_rf_is_correlated = rf_data_is_correlated(scope_rf_data)
             reply_scope = self._channel_reply_scope(scope_rf_data, scope_rf_is_correlated, scope_packet_info, scope_keys)
 
+            services = getattr(self.bot, "services", {})
+            spam = services.get("spammonitor") if isinstance(services, dict) else None
+            reserved = spam is not None and spam.reserves(channel_name)
+
             # Region-code observation happens here, ahead of the flood_scopes
             # allowlist below, because an unscoped message is exactly what that
             # allowlist drops — running it after the gate would blind the
@@ -933,7 +953,11 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
             await self._observe_flood_scope(
                 # A message with no "Name: " prefix has no attributable sender,
                 # so it is counted but can never earn anyone a warning.
-                sender_id=None if sender_id == CHANNEL_SENDER_FALLBACK else sender_id,
+                sender_id=(
+                    sender_id
+                    if not reserved and sender_id != CHANNEL_SENDER_FALLBACK and response_hops_allowed(self.bot.config, hops)
+                    else None
+                ),
                 sender_pubkey=payload.get("pubkey_prefix", ""),
                 channel=channel_name,
                 sender_timestamp=payload.get("sender_timestamp", 0),
@@ -1009,10 +1033,11 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
                 return  # Read the message to clear cache, but don't process it
 
             # Spam and fleet are private control channels, not command/greeter channels.
-            services = getattr(self.bot, "services", {})
-            spam = services.get("spammonitor") if isinstance(services, dict) else None
-            if spam is not None and spam.reserves(channel_name):
-                if not self._is_message_sender_banned(message):
+            if reserved:
+                # Reports/ACKs are service traffic, not interactive bot users.
+                # With the allowlist enabled, the service's own private-key,
+                # trusted-sender and repeater-roster checks govern admission.
+                if self.bot.config.getboolean("Allowed_Users", "enabled", fallback=False) or not self._is_message_sender_banned(message):
                     spam.receive(message, channel_idx)
                 return
 
@@ -1137,9 +1162,9 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
                 stats_command.record_message(message)
                 stats_command.record_path_stats(message)
 
-        # Preserve passive stats above, but never dispatch banned messages to
-        # listeners, Greeter, commands, or application-level responses.
-        if self._is_message_sender_banned(message):
+        # Preserve passive stats above, but reject users outside the policy or
+        # hop window before listeners, Greeter, commands and special replies.
+        if self._is_message_sender_banned(message) or not self._response_hops_allowed(message):
             return
 
         # Check if multitest is listening and notify it
@@ -1314,7 +1339,7 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
         if self.bot.command_manager.is_user_banned(
             message.sender_id, message.sender_pubkey, is_dm=message.is_dm
         ):
-            self.logger.debug("Ignoring message from banned user: %s", sanitize_name(message.sender_id or ""))
+            self.logger.debug("Ignoring sender denied by access policy: %s", sanitize_name(message.sender_id or ""))
             return True
         return False
 
@@ -1332,18 +1357,8 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
             self.logger.debug("Ignoring non-DM message: channel responses paused")
             return False
 
-        # Don't reply to messages from so far away the sender wont see response
-        max_response_hops = max(1, self.bot.config.getint("Channels", "max_response_hops", fallback=64))
-        if message.hops is not None:
-            try:
-                if int(message.hops) > max_response_hops:
-                    self.logger.debug(
-                        f"Ignoring message from {message.sender_id}: "
-                        f"{message.hops} hops > max_response_hops ({max_response_hops})"
-                    )
-                    return False
-            except (TypeError, ValueError):
-                pass
+        if not self._response_hops_allowed(message):
+            return False
 
         # Check if channel is monitored (with command override support)
         if not message.is_dm and message.channel:
@@ -1370,6 +1385,12 @@ class MessageHandler(MeshGraphRecorderMixin, ContactEventsMixin, RfCorrelationMi
             self.logger.debug("DMs are disabled")
             return False
 
+        return True
+
+    def _response_hops_allowed(self, message: MeshMessage) -> bool:
+        if not response_hops_allowed(self.bot.config, message.hops):
+            self.logger.debug("Ignoring sender outside response hop window: %s", sanitize_name(message.sender_id or ""))
+            return False
         return True
 
     def _channel_responses_allowed(self, message: MeshMessage) -> bool:

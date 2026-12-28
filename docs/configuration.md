@@ -77,7 +77,8 @@ translation catalog is absent.
 - **`monitor_channels`** – Comma-separated channel names. The bot only responds to messages on these channels (and in DMs if enabled).
 - **`respond_to_dms`** – If `true`, the bot responds to direct messages; if `false`, it ignores DMs.
 - **`channel_keywords`** – Optional. When set (comma-separated command/keyword names), only those triggers are answered **in channels**; DMs always get all triggers. Use this to reduce channel traffic by making heavy triggers (e.g. `wx`, `satpass`, `joke`) DM-only. Leave empty or omit to allow all triggers in monitored channels. Per-command **`channels = `** (empty) in a command’s section also forces that command to be DM-only; see `config.ini.example` for examples (e.g. `[Joke_Command]`).
-- **`max_response_hops`** - Default: 64 (code fallback); 7 in the shipped config templates. The bot will ignore messages that have traveled more than this number of hops. A value at or below 10 is recommended — in most meshes, anything higher is almost never an intentional message meant to trigger this bot, so lowering it keeps the bot from amplifying long flood traffic (#161).
+- **`min_response_hops`** - Default: 0. Require at least this many reported incoming hops before the bot responds. With a positive minimum, zero-hop and unknown-hop messages are ignored, including DMs with no resolved hop count.
+- **`max_response_hops`** - Default: 64 (code fallback); 7 in the main shipped config templates. The bot ignores messages above this maximum. The allowed hop window is inclusive: `0 <= min_response_hops <= max_response_hops <= 64`. A value at or below 10 is recommended to limit distant flood traffic (#161). Both limits are checked before user-triggered actions, including Greeter, commands and region warnings. Passive traffic statistics are retained. Scheduled messages and private Spam-to-Fleet service traffic are independent of this window.
 - **`outgoing_flood_scope_override`** – Optional. Fixed regional scope for outbound channel sends when no per-message scope is passed to `send_channel_message`. When **not set** (default), replies use **`reply_scope`** from inbound TC_FLOOD correlation (auto-mirror). When **set** (e.g. `#west`), that scope is used for proactive sends (webhooks, scheduled messages, feeds) and whenever `reply_scope` is unset. It does **not** override an explicit `reply_scope` on a reply. Unscoped FLOOD uses global flood unless this override or `reply_scope` applies.
 - **`flood_scopes`** – Optional. Comma-separated list of named scopes the bot will **accept and reply to**. When set, this acts as an allowlist: only TC_FLOOD messages matching one of these scopes receive a reply, and the reply is sent using the same scope as the incoming message (auto-mirror via `reply_scope`). Regular (unscoped) FLOOD messages are blocked unless `*` is included in the list. Leave empty or omit to accept all messages regardless of scope; replies then go out as ordinary global FLOOD and do not mirror the sender's region. Mirroring needs the region name listed (for example `*,#home`). The `*` entry keeps unscoped flood allowed. The bot matches the inbound transport code by HMAC against those names and cannot recover a region name from the 16-bit code alone. **Auto-mirror requires correct RF correlation** (TC_FLOOD / GRP_TXT in the RF cache); if correlation fails, the bot will not use a stale ADVERT or other packet for scope and may ignore the message when `*` is not listed.
 
@@ -140,6 +141,56 @@ If you genuinely intend to run the bot on Public, add to `[Bot]`:
 ```ini
 i_understand_that_running_the_bot_on_the_public_channel_is_potentially_disruptive_to_other_users_enjoyment_of_the_mesh_and_i_would_like_to_do_it_anyway = true
 ```
+
+## Allowlist of bot users (recommended over an ever-growing ban list)
+
+Set up an opt-in, deny-by-default interactive sender policy:
+
+```ini
+[Allowed_Users]
+enabled = true
+allowed_public_keys =
+allowed_users =
+case_insensitive = false
+```
+
+- `allowed_public_keys`: comma-separated full 64-character public keys for DMs.
+  Add your own full key (including admin keys you need to use) and those of
+  trusted contacts. The bot uses its resolved radio contact identity, not the
+  sender's displayed name. An unresolved or ambiguous six-byte DM prefix is
+  denied. The companion exposes a prefix, not a full independently verified
+  identity to the host, so this is not a replacement for radio authentication.
+- `allowed_users`: optional comma-separated exact displayed names for shared
+  channel messages. Names are NOT authenticated and may be impersonated; leave
+  this empty if you want only authenticated DMs. The bot never grants channel
+  access based on a key inferred from a displayed name, and never grants DM
+  access based on a name.
+- `case_insensitive`: default false; if enabled, compare channel names by
+  Unicode casefold. No prefix matching, wildcards or punctuation stripping.
+- With `enabled = true`, the allowlist replaces the interactive ban policy.
+  Empty lists mean deny all interactive senders. The Admin_ACL is still
+  required separately for admin commands; there is no implicit admin bypass.
+  With `enabled = false`, existing `[Banned_Users]` behavior remains unchanged.
+
+Example hop window:
+
+```ini
+[Channels]
+min_response_hops = 1
+max_response_hops = 7
+```
+
+Edit these keys in your existing Channels section (do not duplicate it).
+A minimum of 1 ignores directly heard or unknown-hop messages, including your
+own direct admin DMs; use 0 if you need zero-hop access. Update the existing
+config and reload/restart via your Linux service. Set your own whitelist key
+before enabling or you may lock yourself out of remote bot admin commands.
+
+Whitelist and hop rules apply to ordinary inbound user-triggered actions,
+not passive observation, scheduled notifications or the Spam-to-Fleet
+service's separately verified private channels. Fleet reports and ACKs still
+use their own configured trust controls. Independently subscribed bridge
+plugins have their own settings; radio-level acknowledgments are unchanged.
 
 ## Banning users
 

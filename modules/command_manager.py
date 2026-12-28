@@ -20,7 +20,7 @@ from typing import Any
 
 from meshcore import EventType
 
-from .ban_policy import BanPolicy
+from .ban_policy import AllowPolicy, BanPolicy, ResponseHopPolicy, response_hops_allowed
 from .command_prefix import (
     load_command_prefix_settings,
     parse_command_prefixes,
@@ -169,6 +169,8 @@ class CommandManager:
         self.custom_syntax = self.load_custom_syntax()
         self.banned_users = self.load_banned_users()
         self.ban_policy = BanPolicy.from_config(self.bot.config, self.banned_users)
+        self.allow_policy = AllowPolicy.from_config(self.bot.config)
+        ResponseHopPolicy.from_config(self.bot.config)  # Validate on startup/reload.
         self.monitor_channels = self.load_monitor_channels()
         self.channel_keywords = self.load_channel_keywords()
         self.command_prefixes, self.require_command_prefix = load_command_prefix_settings(
@@ -398,6 +400,8 @@ class CommandManager:
                     message = queued_cmd.message
                     del self._command_queue[queue_key]
 
+                    if not self._message_access_allowed(message):
+                        continue
                     self.logger.debug(f"Executing queued command '{command.name}' for user {message.sender_id}")
 
                     # Record execution to prevent immediate re-queuing
@@ -429,6 +433,8 @@ class CommandManager:
             command: The command to execute.
             message: The queued message.
         """
+        if not self._message_access_allowed(message):
+            return
         # Execute directly
         success = await command.execute(message)
 
@@ -673,8 +679,18 @@ class CommandManager:
     def is_user_banned(
         self, sender_id: str | None, sender_pubkey: str | None = None, *, is_dm: bool = False
     ) -> bool:
-        """Check normalized name prefixes and, for DMs only, sender keys."""
+        """Compatibility name for sender admission: allowlist OR legacy banlist."""
+        allow = getattr(self, "allow_policy", None)
+        if allow is not None and allow.enabled:
+            return not allow.is_allowed(sender_id, sender_pubkey, is_dm=is_dm)
         return self.ban_policy.is_banned(sender_id, sender_pubkey, is_dm=is_dm)
+
+    def _message_access_allowed(self, message: MeshMessage) -> bool:
+        """Repeat admission checks before delayed commands or replies."""
+        return (
+            not self.is_user_banned(message.sender_id, message.sender_pubkey, is_dm=message.is_dm)
+            and response_hops_allowed(self.bot.config, getattr(message, "hops", None))
+        )
 
     def load_monitor_channels(self) -> list[str]:
         """Load monitored channels from config.
@@ -1897,8 +1913,8 @@ class CommandManager:
                 message.capture_sink.append(content)
                 return True
 
-            # A delayed command may finish after the operator reloads the ban list.
-            if self.is_user_banned(message.sender_id, message.sender_pubkey, is_dm=message.is_dm):
+            # A delayed command may finish after the operator reloads the access policy.
+            if not self._message_access_allowed(message):
                 return False
 
             # Store the response content for web viewer capture
@@ -2116,7 +2132,7 @@ class CommandManager:
             message.capture_sink.extend(chunk for chunk in chunks if chunk)
             return True
 
-        if self.is_user_banned(message.sender_id, message.sender_pubkey, is_dm=message.is_dm):
+        if not self._message_access_allowed(message):
             return False
 
         rate_limit_key = self.get_rate_limit_key(message)
@@ -2126,7 +2142,7 @@ class CommandManager:
                 if i > 0:
                     await self.bot.bot_tx_rate_limiter.wait_for_tx()
                     await asyncio.sleep(sleep_time)
-                if self.is_user_banned(message.sender_id, message.sender_pubkey, is_dm=True):
+                if not self._message_access_allowed(message):
                     return False
                 skip = skip_user_rate_limit_first if i == 0 else True
                 success = await self.send_dm(
@@ -2280,6 +2296,8 @@ class CommandManager:
         Args:
             message: The message triggering the command execution.
         """
+        if getattr(message, "capture_sink", None) is None and not self._message_access_allowed(message):
+            return
         if getattr(message, 'prefix_normalized', False):
             content = message.content.strip().lower()
         else:

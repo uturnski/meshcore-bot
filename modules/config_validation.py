@@ -42,6 +42,7 @@ CANONICAL_NON_COMMAND_SECTIONS = frozenset({
     "Admin",
     "Channels",
     "Banned_Users",
+    "Allowed_Users",
     "Localization",
     "Admin_ACL",
     "Plugin_Overrides",
@@ -226,6 +227,19 @@ def validate_config(config_path: str) -> list[tuple[str, str]]:
             BanPolicy.from_config(config)
         except (ValueError, configparser.Error) as exc:
             results.append((SEVERITY_ERROR, f"Invalid [{BANNED_USERS_SECTION}] settings: {exc}"))
+    from modules.ban_policy import AllowPolicy, ResponseHopPolicy
+
+    try:
+        allow_policy = AllowPolicy.from_config(config)
+        if allow_policy.enabled and not (allow_policy.public_keys or allow_policy.channel_names):
+            results.append((SEVERITY_WARNING, "[Allowed_Users] enabled with an empty list; all interactive senders denied."))
+    except (ValueError, configparser.Error) as exc:
+        results.append((SEVERITY_ERROR, f"Invalid [Allowed_Users] settings: {exc}"))
+    try:
+        ResponseHopPolicy.from_config(config)
+    except (ValueError, configparser.Error) as exc:
+        results.append((SEVERITY_ERROR, f"Invalid response hop settings: {exc}"))
+
     if LOCALIZATION_SECTION not in sections_present:
         results.append((
             SEVERITY_INFO,

@@ -39,6 +39,19 @@ token =
 monitor_channels = general,test,emergency
 respond_to_dms = true
 max_response_hops = 7
+# Minimum reported incoming hops (0 permits directly heard messages).
+min_response_hops = 0
+
+[Allowed_Users]
+# Opt-in, deny-by-default interactive bot access. When true, replaces Banned_Users.
+# Put your own full public key here before enabling, including keys used for admin DMs.
+enabled = false
+# Comma-separated full 64-digit MeshCore public keys (DMs only).
+allowed_public_keys =
+# Optional exact displayed names on channels. Names can be impersonated; leave
+# blank to allow only DMs. Names are never used to authorize DMs.
+allowed_users =
+case_insensitive = false
 
 [Banned_Users]
 banned_users = 

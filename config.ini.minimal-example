@@ -245,10 +245,23 @@ respond_to_dms = true
 # Maximum hops for a message to get a response
 # Code default when omitted: 64. This example uses 7 for a tighter local mesh.
 max_response_hops = 7
+# Minimum reported incoming hops (0 permits directly heard messages).
+min_response_hops = 0
 
 # Optional: limit channel responses to certain keywords (e.g. help,ping,test).
 # When set, only these triggers work in channels; DMs get all triggers.
 # channel_keywords =
+
+[Allowed_Users]
+# Opt-in, deny-by-default interactive bot access. When true, replaces Banned_Users.
+# Put your own full public key here before enabling, including keys used for admin DMs.
+enabled = false
+# Comma-separated full 64-digit MeshCore public keys (DMs only).
+allowed_public_keys =
+# Optional exact displayed names on channels. Names can be impersonated; leave
+# blank to allow only DMs. Names are never used to authorize DMs.
+allowed_users =
+case_insensitive = false
 
 [Banned_Users]
 # Comma-separated sender-name prefixes. By default, matching ignores case,

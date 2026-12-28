@@ -187,10 +187,17 @@ SECTIONS: dict[str, SectionMeta] = {
     "Channels": SectionMeta(keys={
         "monitor_channels": KeyMeta(required=True),
         "respond_to_dms": KeyMeta(type="bool"),
+        "min_response_hops": KeyMeta(type="int", default="0"),
         "max_response_hops": KeyMeta(type="int"),
         "channel_keywords": KeyMeta(),
         "flood_scopes": KeyMeta(),
         "outgoing_flood_scope_override": KeyMeta(),
+    }),
+    "Allowed_Users": SectionMeta(keys={
+        "enabled": KeyMeta(type="bool", default="false"),
+        "allowed_public_keys": KeyMeta(),
+        "allowed_users": KeyMeta(),
+        "case_insensitive": KeyMeta(type="bool", default="false"),
     }),
     "Web_Viewer": SectionMeta(keys={
         "enabled": KeyMeta(type="bool"),
